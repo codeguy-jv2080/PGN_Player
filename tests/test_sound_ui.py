@@ -328,3 +328,104 @@ def test_rapid_forward_inputs_emit_once_per_move_and_rewinds_stay_silent(make_wi
         assert window.move_sounds.played == expected
     assert window.player.game_index == 0
     assert not window.autoplay.playing
+
+
+class SilentVoice:
+    def __init__(self):
+        self.words = []
+        self.speaking = False
+        self.closed = False
+
+    def speak(self, text):
+        self.words.append(text)
+        self.speaking = True
+
+    def busy(self):
+        return self.speaking
+
+    def stop(self):
+        self.speaking = False
+
+    def close(self):
+        self.closed = True
+        self.stop()
+
+
+def test_speech_is_independent_forward_only_and_persistent(make_window, monkeypatch):
+    monkeypatch.setattr(window_module, "WindowsVoice", SilentVoice)
+    window = make_window()
+    assert not window.announce_action.isChecked()
+    window._navigate(window.player.next)
+    assert window.voice is None
+    window.announce_action.trigger()
+    window._navigate(window.player.next)
+    voice = window.voice
+    assert voice.words == ["D five"]
+    assert not window.move_sounds.enabled
+    window._navigate(window.player.previous)
+    assert not voice.busy()
+    window._navigate(window.player.last)
+    window._navigate(window.player.next_game)
+    assert voice.words == ["D five"]
+    window.close()
+    assert voice.closed
+    second = make_window()
+    assert second.announce_action.isChecked()
+    assert second.voice is None
+    enable_sound(second)
+    second._navigate(second.player.next)
+    assert second.voice.words == ["E four"]
+    assert second.move_sounds.played == ["move"]
+    second.announce_action.trigger()
+    assert second.voice is None and second.move_sounds.enabled
+    assert second.store.get("announce_moves") is False
+
+
+def test_speech_autoplay_waits_and_can_be_muted_mid_move(make_window, monkeypatch):
+    monkeypatch.setattr(window_module, "WindowsVoice", SilentVoice)
+    window = make_window()
+    window.announce_action.trigger()
+    window.toggle_play()
+    playback_tick(window)
+    voice = window.voice
+    playback_tick(window)
+    assert window.player.path == (0,) and window._play_timer.isActive()
+    voice.speaking = False
+    playback_tick(window)
+    assert voice.words == ["E four", "D five"]
+    window.announce_action.trigger()
+    assert voice.closed
+    playback_tick(window)
+    assert window.player.node.san() == "exd5" and window.autoplay.playing
+
+
+def test_speech_guess_never_reveals_unplayed_move(make_window, monkeypatch):
+    monkeypatch.setattr(window_module, "WindowsVoice", SilentVoice)
+    window = make_window()
+    window.announce_action.trigger()
+    window._toggle_guess(True)
+    window._board_move(chess.E2, chess.E4)
+    voice = window.voice
+    opponent_tick(window)
+    assert voice.words == ["E four"]
+    voice.speaking = False
+    opponent_tick(window)
+    assert voice.words == ["E four", "D five"]
+    window._board_move(chess.G1, chess.F3)
+    assert len(voice.words) == 2
+    window._continue_guess()
+    assert voice.words[-1] == "E takes D five"
+
+
+def test_missing_voice_does_not_break_playback_or_piece_sounds(make_window, monkeypatch):
+    def unavailable():
+        raise OSError("No voice")
+    monkeypatch.setattr(window_module, "WindowsVoice", unavailable)
+    window = make_window()
+    enable_sound(window)
+    window.announce_action.trigger()
+    window.toggle_play()
+    playback_tick(window)
+    assert not window.announce_action.isChecked()
+    assert "unavailable" in window._status_error
+    assert window.move_sounds.played == ["move"] and window.autoplay.playing

@@ -1,5 +1,5 @@
 #define AppName "PGN Player"
-#define AppVersion "1.0.8"
+#define AppVersion "1.0.9"
 #ifndef SourceRoot
   #define SourceRoot ".."
 #endif

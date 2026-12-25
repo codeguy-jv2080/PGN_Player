@@ -21,6 +21,7 @@ from ..guess_move import GuessMoveController
 from ..pgn_loader import CachedIndexError, FileChangedError, IndexingCancelled, index_pgn, open_pgn
 from ..playback import PlaybackController
 from ..sound import MoveSounds
+from ..speech import WindowsVoice, spoken_move
 from ..storage import DEFAULT_NOTATION_FONT_SIZE, NOTATION_FONT_SIZES
 from .board import BoardWidget
 from .game_list import GameListWidget
@@ -68,6 +69,7 @@ class MainWindow(QMainWindow):
         self.autoplay = AutoplayController(self.player)
         self.guess = GuessMoveController(self.player)
         self.move_sounds = MoveSounds()
+        self.voice = None
         self._worker = None
         self._loading = False
         self._closing = False
@@ -313,6 +315,11 @@ class MainWindow(QMainWindow):
         self.sound_action.setChecked(self.settings["sound_enabled"])
         self.sound_action.triggered.connect(self._set_sound_enabled)
         view_menu.addAction(self.sound_action)
+        self.announce_action = QAction("Announce Moves", self)
+        self.announce_action.setCheckable(True)
+        self.announce_action.setChecked(self.settings["announce_moves"])
+        self.announce_action.triggered.connect(self._set_announce_moves)
+        view_menu.addAction(self.announce_action)
         view_menu.addSeparator()
         self.notation_font_menu = view_menu.addMenu("Notation Font Size")
         self.notation_font_group = QActionGroup(self)
@@ -573,6 +580,8 @@ class MainWindow(QMainWindow):
     def _pause_autoplay(self):
         self._play_timer.stop()
         self.autoplay.pause()
+        if self.voice:
+            self.voice.stop()
 
     def _pause_playback(self):
         self._pause_autoplay()
@@ -692,6 +701,9 @@ class MainWindow(QMainWindow):
         if not self.autoplay.playing or self._loading or self._closing:
             return
         try:
+            if self._speech_busy():
+                self._play_timer.start(40)
+                return
             if self.autoplay.step() == "move":
                 self._play_move_sound()
             self._refresh()
@@ -711,9 +723,38 @@ class MainWindow(QMainWindow):
         self.sound_action.setChecked(enabled)
         self._save_setting("sound_enabled", enabled)
 
+    def _set_announce_moves(self, enabled):
+        if not enabled and self.voice:
+            self.voice.close()
+            self.voice = None
+        self.announce_action.setChecked(enabled)
+        self._save_setting("announce_moves", enabled)
+
+    def _speech_failed(self):
+        self._set_announce_moves(False)
+        self._error("Move announcements unavailable. Check Microsoft David Desktop and your audio output.")
+
+    def _speech_busy(self):
+        try:
+            return self.voice is not None and self.voice.busy()
+        except Exception:
+            self._speech_failed()
+            return False
+
     def _play_move_sound(self):
         node = self.player.node
-        if not self.move_sounds.enabled or node is None or node.parent is None or not node.move:
+        if node is None or node.parent is None or not node.move:
+            return
+        if self.announce_action.isChecked():
+            try:
+                text = spoken_move(node.san())
+                if text:
+                    if self.voice is None:
+                        self.voice = WindowsVoice()
+                    self.voice.speak(text)
+            except Exception:
+                self._speech_failed()
+        if not self.move_sounds.enabled:
             return
         try:
             # Use the move's own starting position, including when autoplay
@@ -859,6 +900,9 @@ class MainWindow(QMainWindow):
             return
         if QApplication.activeModalWidget() is not None:
             self._schedule_opponent()
+            return
+        if self._speech_busy():
+            self._opponent_timer.start(40)
             return
         if self.guess.play_opponent():
             self._play_move_sound()
@@ -1018,6 +1062,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._closing = True
+        if self.voice:
+            self.voice.close()
+            self.voice = None
         self.move_sounds.stop()
         self._pending_open = None
         self._stop_modes()

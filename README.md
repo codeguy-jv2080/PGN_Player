@@ -51,6 +51,8 @@ reputation-based security prompt may therefore appear on first launch or install
 
 Since the first release, PGN Player has added:
 
+- **Spoken moves (1.0.9)** — enable **View → Announce Moves** to follow games
+  by ear with Microsoft David Desktop. This offline option is off by default.
 - **Safer cached reopening and saved positions (1.0.8)** — lightweight content
   checks catch more changed PGNs without scanning the whole file on every open.
   Saved positions are checked against the game before restoring a move. Older
@@ -101,6 +103,14 @@ For the full version history, see [GitHub Releases](https://github.com/codeguy-j
 **View → Show board coordinates** separately shows or hides the **a–h** and
 **1–8** labels around the board. Coordinates are shown by default, and each
 edition remembers your choice. The board size and notation sidebar stay as they are.
+
+**View → Announce Moves** reads forward moves aloud using Microsoft David Desktop,
+an offline Windows voice. For example, Nf3 is spoken as “Knight F three.” Announcements
+start off and are independent of piece sounds. Each edition remembers its choice.
+Autoplay and automatic replies wait for speech to finish if needed. Stepping
+manually interrupts the previous announcement. Guess the Move speaks only moves
+that have been played on the board. David Desktop must be installed. The player
+leaves your default Windows voice unchanged.
 
 **View → Sound** enables recorded chess-piece sounds, with a distinct sound for captures.
 Sound is off by default, and each edition remembers its own setting.
